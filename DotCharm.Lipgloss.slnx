@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/LayoutSample/LayoutSample.csproj" />
+    <Project Path="samples/SpringCardSample/SpringCardSample.csproj" />
+    <Project Path="samples/TableSample/TableSample.csproj" />
+    <Project Path="samples/TreeAndListSample/TreeAndListSample.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/DotCharm.Lipgloss/DotCharm.Lipgloss.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DotCharm.Lipgloss.Tests/DotCharm.Lipgloss.Tests.csproj" />
+  </Folder>
+</Solution>

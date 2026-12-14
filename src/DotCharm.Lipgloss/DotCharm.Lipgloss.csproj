@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>DotCharm.Lipgloss</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Applied Inference Lab</Authors>
+    <Company>Applied Inference Lab</Company>
+    <Description>A .NET 11 feature-for-feature port of Charmbracelet's Lipgloss v2: declarative terminal styling, colors, borders, layout, tables, lists, trees, and canvas/layer compositing.</Description>
+    <PackageTags>charm;lipgloss;terminal;tui;ansi;styling;table;tree;list;canvas;dotnet</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/applied-inference-lab/dotcharm-lipgloss</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/applied-inference-lab/dotcharm-lipgloss</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>CS1591</NoWarn>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Condition="Exists('..\..\README.md')" />
+  </ItemGroup>
+
+</Project>

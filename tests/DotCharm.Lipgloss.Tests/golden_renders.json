@@ -1,0 +1,92 @@
+{
+  "renders": [
+    {
+      "name": "bold_fg_hex",
+      "output": "\u001b[1;38;2;250;250;250;48;2;125;86;244mHello, Lipgloss!\u001b[m"
+    },
+    {
+      "name": "italic_underline",
+      "output": "\u001b[3;4;4mS\u001b[m\u001b[3;4;4mt\u001b[m\u001b[3;4;4my\u001b[m\u001b[3;4;4ml\u001b[m\u001b[3;4;4me\u001b[m\u001b[3;4;4md\u001b[m"
+    },
+    {
+      "name": "padding_box",
+      "output": "╭───────╮\n│       │\n│  Box  │\n│       │\n╰───────╯"
+    },
+    {
+      "name": "align_center_box",
+      "output": "┌──────────┐\n│    Hi    │\n└──────────┘"
+    },
+    {
+      "name": "thick_border",
+      "output": "┏━━━━━┓\n┃Thick┃\n┗━━━━━┛"
+    },
+    {
+      "name": "double_border",
+      "output": "╔══════╗\n║Double║\n╚══════╝"
+    },
+    {
+      "name": "ascii_border",
+      "output": "+-----+\n|ASCII|\n+-----+"
+    },
+    {
+      "name": "inline_strip",
+      "output": "Hello World"
+    },
+    {
+      "name": "join_horizontal_center",
+      "output": "┌─┐     \n│A│┌───┐\n│A││BBB│\n└─┘└───┘"
+    },
+    {
+      "name": "join_vertical_right",
+      "output": "  ┌─┐\n  │A│\n  │A│\n  └─┘\n┌───┐\n│BBB│\n└───┘"
+    },
+    {
+      "name": "place_center",
+      "output": "          \n          \n    OK    \n          \n          "
+    },
+    {
+      "name": "table_basic",
+      "output": "╭─────────┬────────╮\n│Name     │Type    │\n├─────────┼────────┤\n│Pikachu  │Electric│\n│Bulbasaur│Grass   │\n╰─────────┴────────╯"
+    },
+    {
+      "name": "list_arabic",
+      "output": "1. Alpha\n2. Beta\n3. Gamma"
+    },
+    {
+      "name": "tree_basic",
+      "output": "src/\n├── Program.cs\n└── Models/\n    ├── User.cs\n    └── Item.cs"
+    }
+  ],
+  "widths": [
+    {
+      "name": "ascii",
+      "input": "hello",
+      "width": 5,
+      "height": 1
+    },
+    {
+      "name": "ansi",
+      "input": "\u001b[31mhello\u001b[0m",
+      "width": 5,
+      "height": 1
+    },
+    {
+      "name": "multiline",
+      "input": "hi\nworld!",
+      "width": 6,
+      "height": 2
+    },
+    {
+      "name": "cjk",
+      "input": "你好世界",
+      "width": 8,
+      "height": 1
+    },
+    {
+      "name": "emoji",
+      "input": "🚀✨",
+      "width": 4,
+      "height": 1
+    }
+  ]
+}
