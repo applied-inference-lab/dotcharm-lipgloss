@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>DotCharm.Lipgloss</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Authors>Applied Inference Lab</Authors>
     <Company>Applied Inference Lab</Company>
     <Description>A .NET 11 feature-for-feature port of Charmbracelet's Lipgloss v2: declarative terminal styling, colors, borders, layout, tables, lists, trees, and canvas/layer compositing.</Description>
