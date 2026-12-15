@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using DotCharm.Lipgloss.Ansi;
 
@@ -74,14 +75,20 @@ public static partial class Lipgloss
     /// <summary>
     /// Prints values to stdout, downsampling ANSI colors if needed for <see cref="DefaultProfile"/>.
     /// </summary>
-    public static void Print(params object?[] values) =>
-        Console.Write(Sprint(values));
+    public static void Print(params object?[] values)
+    {
+        using var stdout = Console.OpenStandardOutput();
+        Fprint(stdout, DefaultProfile, values);
+    }
 
     /// <summary>
     /// Prints values followed by a newline to stdout, downsampling ANSI colors if needed.
     /// </summary>
-    public static void Println(params object?[] values) =>
-        Console.WriteLine(string.Join(" ", values.Select(v => Downsample(v?.ToString() ?? string.Empty, DefaultProfile))));
+    public static void Println(params object?[] values)
+    {
+        using var stdout = Console.OpenStandardOutput();
+        Fprintln(stdout, DefaultProfile, values);
+    }
 
     /// <summary>
     /// Formats values for stdout, downsampling ANSI colors for <see cref="DefaultProfile"/>.
@@ -96,16 +103,49 @@ public static partial class Lipgloss
         string.Join(" ", values.Select(v => Downsample(v?.ToString() ?? string.Empty, DefaultProfile))) + Environment.NewLine;
 
     /// <summary>
-    /// Writes values to <paramref name="writer"/>, downsampling colors for <paramref name="profile"/>.
+    /// Writes values as UTF-8 bytes to <paramref name="stream"/>, downsampling colors for <paramref name="profile"/>.
     /// </summary>
-    public static void Fprint(TextWriter writer, ColorProfile profile, params object?[] values) =>
-        writer.Write(string.Concat(values.Select(v => Downsample(v?.ToString() ?? string.Empty, profile))));
+    public static void Fprint(Stream stream, ColorProfile profile, params object?[] values)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        for (int i = 0; i < values.Length; i++)
+        {
+            string s = Downsample(values[i]?.ToString() ?? string.Empty, profile);
+            WriteUtf8(stream, s);
+        }
+    }
 
     /// <summary>
-    /// Writes values with a trailing newline to <paramref name="writer"/>, downsampling colors for <paramref name="profile"/>.
+    /// Writes values with a trailing newline as UTF-8 bytes to <paramref name="stream"/>, downsampling colors for <paramref name="profile"/>.
     /// </summary>
-    public static void Fprintln(TextWriter writer, ColorProfile profile, params object?[] values) =>
-        writer.WriteLine(string.Join(" ", values.Select(v => Downsample(v?.ToString() ?? string.Empty, profile))));
+    public static void Fprintln(Stream stream, ColorProfile profile, params object?[] values)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (i > 0)
+                stream.WriteByte((byte)' ');
+            string s = Downsample(values[i]?.ToString() ?? string.Empty, profile);
+            WriteUtf8(stream, s);
+        }
+        WriteUtf8(stream, Environment.NewLine);
+    }
+
+    private static void WriteUtf8(Stream stream, ReadOnlySpan<char> text)
+    {
+        if (text.IsEmpty) return;
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(text, rented);
+            stream.Write(rented.AsSpan(0, written));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
 
     /// <summary>
     /// Downsamples ANSI SGR color sequences in <paramref name="text"/> to match <paramref name="profile"/>.
