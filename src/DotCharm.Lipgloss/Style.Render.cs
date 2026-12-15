@@ -47,9 +47,12 @@ public sealed partial class Style
 
     private string ResolveInputText(string[] strs)
     {
-        string str = string.IsNullOrEmpty(_value)
-            ? string.Join(" ", strs)
-            : strs.Length == 0 ? _value : _value + " " + string.Join(" ", strs);
+        string joined = string.Join(" ", strs);
+        string str;
+        if (string.IsNullOrEmpty(_value))
+            str = joined;
+        else
+            str = strs.Length == 0 ? _value : _value + " " + joined;
 
         if (_transform is not null)
             str = _transform(str);

@@ -161,25 +161,30 @@ public sealed class Table
         int sum = colWidths.Sum();
 
         if (sum > available && sum > 0)
-        {
-            int remaining = available;
-            for (int c = 0; c < colCount; c++)
-            {
-                int scaled = c == colCount - 1
-                    ? Math.Max(1, remaining)
-                    : Math.Max(1, (int)Math.Floor((double)colWidths[c] / sum * available));
-                colWidths[c] = scaled;
-                remaining -= scaled;
-            }
-        }
+            ShrinkColumnWidths(colWidths, colCount, available, sum);
         else if (sum < available)
+            ExpandColumnWidths(colWidths, colCount, available - sum);
+    }
+
+    private static void ShrinkColumnWidths(int[] colWidths, int colCount, int available, int sum)
+    {
+        int remaining = available;
+        for (int c = 0; c < colCount; c++)
         {
-            int extra = available - sum;
-            int perCol = extra / colCount;
-            int rem = extra % colCount;
-            for (int c = 0; c < colCount; c++)
-                colWidths[c] += perCol + (c < rem ? 1 : 0);
+            int scaled = c == colCount - 1
+                ? Math.Max(1, remaining)
+                : Math.Max(1, (int)Math.Floor((double)colWidths[c] / sum * available));
+            colWidths[c] = scaled;
+            remaining -= scaled;
         }
+    }
+
+    private static void ExpandColumnWidths(int[] colWidths, int colCount, int extra)
+    {
+        int perCol = extra / colCount;
+        int rem = extra % colCount;
+        for (int c = 0; c < colCount; c++)
+            colWidths[c] += perCol + (c < rem ? 1 : 0);
     }
 
     private void AppendDataRows(StringBuilder sb, int startRow, int totalRows, int colCount, int[] colWidths, Func<string, string> bs)
@@ -233,13 +238,16 @@ public sealed class Table
     {
         (string[][] cellLines, int maxLines) = BuildRowCellLines(rowIndex, colCount, colWidths, getCell);
 
-        string vLeft = _borderLeft && !string.IsNullOrEmpty(_border.Left) ? bs(_border.Left) : string.Empty;
-        string vMid = _borderColumn && !string.IsNullOrEmpty(_border.Left) ? bs(_border.Left) : string.Empty;
-        string vRight = _borderRight && !string.IsNullOrEmpty(_border.Right) ? bs(_border.Right) : string.Empty;
+        var borders = new RowBorders(
+            _borderLeft && !string.IsNullOrEmpty(_border.Left) ? bs(_border.Left) : string.Empty,
+            _borderColumn && !string.IsNullOrEmpty(_border.Left) ? bs(_border.Left) : string.Empty,
+            _borderRight && !string.IsNullOrEmpty(_border.Right) ? bs(_border.Right) : string.Empty);
 
         for (int lineIdx = 0; lineIdx < maxLines; lineIdx++)
-            WriteRowLine(sb, lineIdx, colCount, colWidths, cellLines, vLeft, vMid, vRight);
+            WriteRowLine(sb, lineIdx, colWidths, cellLines, borders);
     }
+
+    private readonly record struct RowBorders(string Left, string Mid, string Right);
 
     private (string[][] CellLines, int MaxLines) BuildRowCellLines(int rowIndex, int colCount, int[] colWidths, Func<int, string> getCell)
     {
@@ -259,14 +267,14 @@ public sealed class Table
     }
 
     private static void WriteRowLine(
-        StringBuilder sb, int lineIdx, int colCount, int[] colWidths,
-        string[][] cellLines, string vLeft, string vMid, string vRight)
+        StringBuilder sb, int lineIdx, int[] colWidths,
+        string[][] cellLines, RowBorders borders)
     {
-        sb.Append(vLeft);
-        for (int c = 0; c < colCount; c++)
+        sb.Append(borders.Left);
+        for (int c = 0; c < colWidths.Length; c++)
         {
             if (c > 0)
-                sb.Append(vMid);
+                sb.Append(borders.Mid);
 
             string text = lineIdx < cellLines[c].Length ? cellLines[c][lineIdx] : string.Empty;
             sb.Append(text);
@@ -274,7 +282,7 @@ public sealed class Table
             if (pad > 0)
                 sb.Append(' ', pad);
         }
-        sb.Append(vRight);
+        sb.Append(borders.Right);
         sb.Append('\n');
     }
 }
