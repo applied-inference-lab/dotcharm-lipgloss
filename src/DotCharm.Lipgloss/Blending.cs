@@ -250,25 +250,22 @@ public static partial class Lipgloss
     private static bool TryParseHex(string s, out RgbColor color)
     {
         color = default;
-        if (s.Length == 7)
+        if (s.Length == 7 &&
+            byte.TryParse(s.AsSpan(1, 2), NumberStyles.HexNumber, null, out byte r7) &&
+            byte.TryParse(s.AsSpan(3, 2), NumberStyles.HexNumber, null, out byte g7) &&
+            byte.TryParse(s.AsSpan(5, 2), NumberStyles.HexNumber, null, out byte b7))
         {
-            if (byte.TryParse(s.AsSpan(1, 2), NumberStyles.HexNumber, null, out byte r) &&
-                byte.TryParse(s.AsSpan(3, 2), NumberStyles.HexNumber, null, out byte g) &&
-                byte.TryParse(s.AsSpan(5, 2), NumberStyles.HexNumber, null, out byte b))
-            {
-                color = new RgbColor(r, g, b);
-                return true;
-            }
+            color = new RgbColor(r7, g7, b7);
+            return true;
         }
-        else if (s.Length == 4)
+
+        if (s.Length == 4 &&
+            byte.TryParse(s.AsSpan(1, 1), NumberStyles.HexNumber, null, out byte r4) &&
+            byte.TryParse(s.AsSpan(2, 1), NumberStyles.HexNumber, null, out byte g4) &&
+            byte.TryParse(s.AsSpan(3, 1), NumberStyles.HexNumber, null, out byte b4))
         {
-            if (byte.TryParse(s.AsSpan(1, 1), NumberStyles.HexNumber, null, out byte r) &&
-                byte.TryParse(s.AsSpan(2, 1), NumberStyles.HexNumber, null, out byte g) &&
-                byte.TryParse(s.AsSpan(3, 1), NumberStyles.HexNumber, null, out byte b))
-            {
-                color = new RgbColor((byte)(r * 17), (byte)(g * 17), (byte)(b * 17));
-                return true;
-            }
+            color = new RgbColor((byte)(r4 * 17), (byte)(g4 * 17), (byte)(b4 * 17));
+            return true;
         }
         return false;
     }

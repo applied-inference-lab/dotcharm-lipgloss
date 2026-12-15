@@ -6,7 +6,6 @@ Console.OutputEncoding = Encoding.UTF8;
 
 var subtle = L.Color("#D9DCCF");
 var highlight = L.Color("#874BFD");
-var special = L.Color("#43BF6D");
 
 var activeTabBorder = new Border(
     Top: "─", Bottom: " ", Left: "│", Right: "│",

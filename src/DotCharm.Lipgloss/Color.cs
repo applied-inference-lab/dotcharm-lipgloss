@@ -250,20 +250,21 @@ internal static class ColorMath
 
     public static (double H, double S, double V) RgbToHsv(byte rByte, byte gByte, byte bByte)
     {
+        byte minByte = Math.Min(rByte, Math.Min(gByte, bByte));
+        byte maxByte = Math.Max(rByte, Math.Max(gByte, bByte));
+
         double r = rByte / 255.0;
         double g = gByte / 255.0;
         double b = bByte / 255.0;
+        double v = maxByte / 255.0;
+        double c = (maxByte - minByte) / 255.0;
 
-        double min = Math.Min(r, Math.Min(g, b));
-        double v = Math.Max(r, Math.Max(g, b));
-        double c = v - min;
-
-        double s = v == 0 ? 0 : c / v;
+        double s = maxByte == 0 ? 0 : c / v;
         double h = 0;
-        if (min != v)
+        if (minByte != maxByte)
         {
-            if (v == r) h = ((g - b) / c) % 6.0;
-            else if (v == g) h = (b - r) / c + 2.0;
+            if (maxByte == rByte) h = ((g - b) / c) % 6.0;
+            else if (maxByte == gByte) h = (b - r) / c + 2.0;
             else h = (r - g) / c + 4.0;
             h *= 60.0;
             if (h < 0) h += 360.0;

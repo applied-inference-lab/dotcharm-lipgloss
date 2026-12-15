@@ -134,64 +134,21 @@ public sealed class Tree : INode
 
     public string Render() => RenderNode(this, isRoot: true, prefix: string.Empty);
 
-    private string RenderNode(Tree tree, bool isRoot, string prefix)
+    private static string RenderNode(Tree tree, bool isRoot, string prefix)
     {
         if (tree._hidden)
             return string.Empty;
 
         var sb = new StringBuilder();
         if (isRoot && !string.IsNullOrEmpty(tree._value))
-        {
             sb.Append(tree._rootStyle.Render(tree._value));
-        }
 
-        int count = tree._children.Length;
-        int start = Math.Min(tree._offsetStart, count);
-        int end = Math.Max(start, count - tree._offsetEnd);
-
-        for (int i = start; i < end; i++)
-        {
-            INode child = tree._children.At(i);
-            if (child.Hidden)
-                continue;
-
-            if (sb.Length > 0)
-                sb.Append('\n');
-
-            string enumText = tree._enumerator(tree._children, i);
-            Style enumStyle = tree._enumeratorStyleFunc(tree._children, i);
-            Style itemStyle = tree._itemStyleFunc(tree._children, i);
-
-            string renderedEnum = enumStyle.Render(enumText);
-            string renderedItem = child is Tree subTree
-                ? (string.IsNullOrEmpty(subTree._value) ? string.Empty : itemStyle.Render(subTree._value))
-                : itemStyle.Render(child.Value);
-
-            string line = prefix + renderedEnum + renderedItem;
-            sb.Append(line);
-
-            if (child.Children.Length > 0)
-            {
-                string indent = tree._indenter(tree._children, i);
-                string childPrefix = prefix + enumStyle.Render(indent);
-                if (child is Tree nested)
-                {
-                    string sub = nested.RenderChildrenOnly(childPrefix);
-                    if (!string.IsNullOrEmpty(sub))
-                    {
-                        sb.Append('\n');
-                        sb.Append(sub);
-                    }
-                }
-            }
-        }
-
+        tree.AppendVisibleChildren(sb, prefix);
         return sb.ToString();
     }
 
-    private string RenderChildrenOnly(string prefix)
+    private void AppendVisibleChildren(StringBuilder sb, string prefix)
     {
-        var sb = new StringBuilder();
         int count = _children.Length;
         int start = Math.Min(_offsetStart, count);
         int end = Math.Max(start, count - _offsetEnd);
@@ -199,39 +156,43 @@ public sealed class Tree : INode
         for (int i = start; i < end; i++)
         {
             INode child = _children.At(i);
-            if (child.Hidden)
-                continue;
+            if (!child.Hidden)
+                AppendChildEntry(sb, child, i, prefix);
+        }
+    }
 
-            if (sb.Length > 0)
-                sb.Append('\n');
+    private void AppendChildEntry(StringBuilder sb, INode child, int index, string prefix)
+    {
+        if (sb.Length > 0)
+            sb.Append('\n');
 
-            string enumText = _enumerator(_children, i);
-            Style enumStyle = _enumeratorStyleFunc(_children, i);
-            Style itemStyle = _itemStyleFunc(_children, i);
+        Style enumStyle = _enumeratorStyleFunc(_children, index);
+        Style itemStyle = _itemStyleFunc(_children, index);
+        string renderedEnum = enumStyle.Render(_enumerator(_children, index));
+        string renderedItem = RenderChildValue(child, itemStyle);
 
-            string renderedEnum = enumStyle.Render(enumText);
-            string renderedItem = child is Tree subTree
-                ? (string.IsNullOrEmpty(subTree._value) ? string.Empty : itemStyle.Render(subTree._value))
-                : itemStyle.Render(child.Value);
+        sb.Append(prefix);
+        sb.Append(renderedEnum);
+        sb.Append(renderedItem);
 
-            sb.Append(prefix);
-            sb.Append(renderedEnum);
-            sb.Append(renderedItem);
-
-            if (child.Children.Length > 0 && child is Tree nested)
+        if (child.Children.Length > 0 && child is Tree nested)
+        {
+            string childPrefix = prefix + enumStyle.Render(_indenter(_children, index));
+            string sub = RenderNode(nested, isRoot: false, childPrefix);
+            if (!string.IsNullOrEmpty(sub))
             {
-                string indent = _indenter(_children, i);
-                string childPrefix = prefix + enumStyle.Render(indent);
-                string sub = nested.RenderChildrenOnly(childPrefix);
-                if (!string.IsNullOrEmpty(sub))
-                {
-                    sb.Append('\n');
-                    sb.Append(sub);
-                }
+                sb.Append('\n');
+                sb.Append(sub);
             }
         }
+    }
 
-        return sb.ToString();
+    private static string RenderChildValue(INode child, Style itemStyle)
+    {
+        if (child is Tree subTree)
+            return string.IsNullOrEmpty(subTree._value) ? string.Empty : itemStyle.Render(subTree._value);
+
+        return itemStyle.Render(child.Value);
     }
 
     /// <summary>Standard box-drawing tree enumerator (<c>├──</c>, <c>└──</c>).</summary>

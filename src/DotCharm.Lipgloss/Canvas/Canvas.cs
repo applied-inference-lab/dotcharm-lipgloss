@@ -48,8 +48,8 @@ public sealed class Layer
         if (Id == id) return this;
         foreach (Layer child in _children)
         {
-            Layer? found = child.GetLayer(id);
-            if (found is not null) return found;
+            if (child.GetLayer(id) is { } found)
+                return found;
         }
         return null;
     }
@@ -123,32 +123,40 @@ public sealed class Canvas
         for (int row = 0; row < lines.Length; row++)
         {
             int y = startY + row;
-            if (y < 0 || y >= Height)
-                continue;
-
-            int x = startX;
-            var activeSgr = new StringBuilder();
-            foreach (AnsiEscape.Token tok in AnsiEscape.Tokenize(lines[row]))
-            {
-                if (tok.IsEscape)
-                {
-                    if (tok.Text is "\x1b[0m" or "\x1b[m")
-                        activeSgr.Clear();
-                    else if (tok.Text.StartsWith("\x1b[", StringComparison.Ordinal) && tok.Text.EndsWith('m'))
-                        activeSgr.Append(tok.Text);
-                    continue;
-                }
-
-                int w = Math.Max(1, tok.Width);
-                if (x >= 0 && x < Width)
-                {
-                    _cells[y, x] = new Cell(tok.Text, w, activeSgr.ToString());
-                    if (w == 2 && x + 1 < Width)
-                        _cells[y, x + 1] = new Cell(string.Empty, 0, string.Empty);
-                }
-                x += w;
-            }
+            if (y >= 0 && y < Height)
+                DrawLineTokens(lines[row], y, startX);
         }
+    }
+
+    private void DrawLineTokens(string lineText, int y, int startX)
+    {
+        int x = startX;
+        var activeSgr = new StringBuilder();
+        foreach (AnsiEscape.Token tok in AnsiEscape.Tokenize(lineText))
+        {
+            if (tok.IsEscape)
+            {
+                TrackSgr(activeSgr, tok.Text);
+                continue;
+            }
+
+            int w = Math.Max(1, tok.Width);
+            if (x >= 0 && x < Width)
+            {
+                _cells[y, x] = new Cell(tok.Text, w, activeSgr.ToString());
+                if (w == 2 && x + 1 < Width)
+                    _cells[y, x + 1] = new Cell(string.Empty, 0, string.Empty);
+            }
+            x += w;
+        }
+    }
+
+    private static void TrackSgr(StringBuilder activeSgr, string seq)
+    {
+        if (seq is "\x1b[0m" or "\x1b[m")
+            activeSgr.Clear();
+        else if (seq.StartsWith("\x1b[", StringComparison.Ordinal) && seq.EndsWith('m'))
+            activeSgr.Append(seq);
     }
 
     public override string ToString() => Render();
@@ -159,32 +167,42 @@ public sealed class Canvas
         for (int y = 0; y < Height; y++)
         {
             if (y > 0) sb.Append('\n');
-            var line = new StringBuilder();
-            string prevSgr = string.Empty;
-
-            for (int x = 0; x < Width; x++)
-            {
-                Cell c = _cells[y, x];
-                if (c.Width == 0)
-                    continue;
-
-                if (c.AnsiPrefix != prevSgr)
-                {
-                    if (!string.IsNullOrEmpty(prevSgr))
-                        line.Append("\x1b[0m");
-                    if (!string.IsNullOrEmpty(c.AnsiPrefix))
-                        line.Append(c.AnsiPrefix);
-                    prevSgr = c.AnsiPrefix;
-                }
-                line.Append(c.Text);
-            }
-
-            if (!string.IsNullOrEmpty(prevSgr))
-                line.Append("\x1b[0m");
-
-            sb.Append(line.ToString().TrimEnd(' '));
+            sb.Append(RenderRow(y));
         }
         return sb.ToString().TrimEnd('\n');
+    }
+
+    private string RenderRow(int y)
+    {
+        var line = new StringBuilder();
+        string prevSgr = string.Empty;
+
+        for (int x = 0; x < Width; x++)
+        {
+            Cell c = _cells[y, x];
+            if (c.Width == 0)
+                continue;
+
+            if (c.AnsiPrefix != prevSgr)
+            {
+                AppendSgrTransition(line, prevSgr, c.AnsiPrefix);
+                prevSgr = c.AnsiPrefix;
+            }
+            line.Append(c.Text);
+        }
+
+        if (!string.IsNullOrEmpty(prevSgr))
+            line.Append("\x1b[0m");
+
+        return line.ToString().TrimEnd(' ');
+    }
+
+    private static void AppendSgrTransition(StringBuilder line, string prevSgr, string nextSgr)
+    {
+        if (!string.IsNullOrEmpty(prevSgr))
+            line.Append("\x1b[0m");
+        if (!string.IsNullOrEmpty(nextSgr))
+            line.Append(nextSgr);
     }
 }
 
@@ -205,11 +223,7 @@ public sealed class Compositor
 
     public Layer? Hit(int x, int y)
     {
-        var flat = new List<(Layer Layer, int AbsX, int AbsY, int Order)>();
-        int order = 0;
-        foreach (Layer l in _layers)
-            l.CollectFlattened(0, 0, flat, ref order);
-
+        var flat = FlattenAll();
         foreach ((Layer l, int ax, int ay, _) in flat.OrderByDescending(t => t.Layer.ZPos).ThenByDescending(t => t.Order))
         {
             if (x >= ax && x < ax + l.Width && y >= ay && y < ay + l.Height)
@@ -220,12 +234,8 @@ public sealed class Compositor
 
     public string Render()
     {
+        var flat = FlattenAll();
         int maxW = 0, maxH = 0;
-        var flat = new List<(Layer Layer, int AbsX, int AbsY, int Order)>();
-        int order = 0;
-        foreach (Layer l in _layers)
-            l.CollectFlattened(0, 0, flat, ref order);
-
         foreach ((Layer l, int ax, int ay, _) in flat)
         {
             maxW = Math.Max(maxW, ax + l.Width);
@@ -236,6 +246,15 @@ public sealed class Compositor
         foreach ((Layer l, int ax, int ay, _) in flat.OrderBy(t => t.Layer.ZPos).ThenBy(t => t.Order))
             canvas.DrawLayerContent(l.Content, ax, ay);
         return canvas.Render();
+    }
+
+    private List<(Layer Layer, int AbsX, int AbsY, int Order)> FlattenAll()
+    {
+        var flat = new List<(Layer Layer, int AbsX, int AbsY, int Order)>();
+        int order = 0;
+        foreach (Layer l in _layers)
+            l.CollectFlattened(0, 0, flat, ref order);
+        return flat;
     }
 }
 

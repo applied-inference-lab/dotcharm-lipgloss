@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using DotCharm.Lipgloss.Ansi;
 
@@ -42,18 +41,8 @@ public static partial class Lipgloss
     /// <summary>
     /// Returns the number of lines in <paramref name="str"/>.
     /// </summary>
-    public static int Height(string str)
-    {
-        if (str is null)
-            return 0;
-        int count = 1;
-        foreach (char c in str)
-        {
-            if (c == '\n')
-                count++;
-        }
-        return count;
-    }
+    public static int Height(string str) =>
+        str is null ? 0 : 1 + str.Count(c => c == '\n');
 
     /// <summary>
     /// Returns <c>(Width, Height)</c> of <paramref name="str"/> in terminal cells.
@@ -91,37 +80,40 @@ public static partial class Lipgloss
             (string[] lines, int widest) = GetLines(strs[i]);
             blocks[i] = [.. lines];
             maxWidths[i] = widest;
-            if (lines.Length > maxHeight)
-                maxHeight = lines.Length;
+            maxHeight = Math.Max(maxHeight, lines.Length);
         }
 
         for (int i = 0; i < blocks.Length; i++)
+            PadBlockVertically(blocks[i], maxHeight, pos);
+
+        return MergeHorizontalBlocks(blocks, maxWidths, maxHeight);
+    }
+
+    private static void PadBlockVertically(List<string> block, int targetHeight, Position pos)
+    {
+        int diff = targetHeight - block.Count;
+        if (diff <= 0)
+            return;
+
+        if (pos == Position.Top)
         {
-            int diff = maxHeight - blocks[i].Count;
-            if (diff <= 0)
-                continue;
-
-            var extra = Enumerable.Repeat(string.Empty, diff).ToArray();
-            if (pos == Position.Top)
-            {
-                blocks[i].AddRange(extra);
-            }
-            else if (pos == Position.Bottom)
-            {
-                blocks[i].InsertRange(0, extra);
-            }
-            else
-            {
-                int split = (int)Math.Round(diff * pos.Clamped, MidpointRounding.AwayFromZero);
-                int top = split;
-                int bottom = diff - top;
-                if (top > 0)
-                    blocks[i].InsertRange(0, Enumerable.Repeat(string.Empty, top));
-                if (bottom > 0)
-                    blocks[i].AddRange(Enumerable.Repeat(string.Empty, bottom));
-            }
+            block.AddRange(Enumerable.Repeat(string.Empty, diff));
         }
+        else if (pos == Position.Bottom)
+        {
+            block.InsertRange(0, Enumerable.Repeat(string.Empty, diff));
+        }
+        else
+        {
+            int top = (int)Math.Round(diff * pos.Clamped, MidpointRounding.AwayFromZero);
+            int bottom = diff - top;
+            if (top > 0) block.InsertRange(0, Enumerable.Repeat(string.Empty, top));
+            if (bottom > 0) block.AddRange(Enumerable.Repeat(string.Empty, bottom));
+        }
+    }
 
+    private static string MergeHorizontalBlocks(List<string>[] blocks, int[] maxWidths, int maxHeight)
+    {
         var sb = new StringBuilder();
         for (int row = 0; row < maxHeight; row++)
         {
@@ -137,7 +129,6 @@ public static partial class Lipgloss
                     sb.Append(' ', pad);
             }
         }
-
         return sb.ToString();
     }
 
@@ -150,16 +141,13 @@ public static partial class Lipgloss
         if (strs.Length == 1) return strs[0];
 
         var blocks = new string[strs.Length][];
-        var maxWidths = new int[strs.Length];
         int maxWidth = 0;
 
         for (int i = 0; i < strs.Length; i++)
         {
             (string[] lines, int widest) = GetLines(strs[i]);
             blocks[i] = lines;
-            maxWidths[i] = widest;
-            if (widest > maxWidth)
-                maxWidth = widest;
+            maxWidth = Math.Max(maxWidth, widest);
         }
 
         var sb = new StringBuilder();
@@ -168,43 +156,51 @@ public static partial class Lipgloss
             if (i > 0)
                 sb.Append('\n');
 
-            for (int j = 0; j < blocks[i].Length; j++)
-            {
-                if (j > 0)
-                    sb.Append('\n');
-
-                string line = blocks[i][j];
-                int w = maxWidth - AnsiEscape.StringWidth(line);
-                if (w > 0)
-                {
-                    if (pos == Position.Left)
-                    {
-                        sb.Append(line);
-                        sb.Append(' ', w);
-                    }
-                    else if (pos == Position.Right)
-                    {
-                        sb.Append(' ', w);
-                        sb.Append(line);
-                    }
-                    else
-                    {
-                        int split = (int)Math.Round(w * pos.Clamped, MidpointRounding.AwayFromZero);
-                        int right = w - split;
-                        int left = w - right;
-                        if (left > 0) sb.Append(' ', left);
-                        sb.Append(line);
-                        if (right > 0) sb.Append(' ', right);
-                    }
-                }
-                else
-                {
-                    sb.Append(line);
-                }
-            }
+            AppendAlignedBlock(sb, blocks[i], maxWidth, pos);
         }
 
         return sb.ToString();
+    }
+
+    private static void AppendAlignedBlock(StringBuilder sb, string[] lines, int maxWidth, Position pos)
+    {
+        for (int j = 0; j < lines.Length; j++)
+        {
+            if (j > 0)
+                sb.Append('\n');
+
+            string line = lines[j];
+            int w = maxWidth - AnsiEscape.StringWidth(line);
+            AppendAlignedLine(sb, line, w, pos);
+        }
+    }
+
+    private static void AppendAlignedLine(StringBuilder sb, string line, int gap, Position pos)
+    {
+        if (gap <= 0)
+        {
+            sb.Append(line);
+            return;
+        }
+
+        if (pos == Position.Left)
+        {
+            sb.Append(line);
+            sb.Append(' ', gap);
+        }
+        else if (pos == Position.Right)
+        {
+            sb.Append(' ', gap);
+            sb.Append(line);
+        }
+        else
+        {
+            int right = (int)Math.Round(gap * pos.Clamped, MidpointRounding.AwayFromZero);
+            int left = gap - right;
+            if (left > 0) sb.Append(' ', left);
+            sb.Append(line);
+            if (right > 0) sb.Append(' ', right);
+        }
     }
 
     /// <summary>

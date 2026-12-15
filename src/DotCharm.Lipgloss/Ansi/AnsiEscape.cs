@@ -23,52 +23,52 @@ public static class AnsiEscape
         if (index + 1 >= text.Length)
             return 1;
 
-        char next = text[index + 1];
-
-        // CSI sequence: ESC [ ... <0x40..0x7E>
-        if (next == '[')
+        return text[index + 1] switch
         {
-            int i = index + 2;
-            while (i < text.Length)
-            {
-                char c = text[i];
-                if (c >= 0x40 && c <= 0x7E)
-                    return i - index + 1;
-                i++;
-            }
-            return text.Length - index;
-        }
+            '[' => MatchCsi(text, index),
+            ']' => MatchOsc(text, index),
+            'P' or 'X' or '^' or '_' => MatchStTerminated(text, index),
+            _ => 2,
+        };
+    }
 
-        // OSC sequence: ESC ] ... (BEL | ESC \)
-        if (next == ']')
+    private static int MatchCsi(string text, int index)
+    {
+        int i = index + 2;
+        while (i < text.Length)
         {
-            int i = index + 2;
-            while (i < text.Length)
-            {
-                if (text[i] == '\x07')
-                    return i - index + 1;
-                if (text[i] == Esc && i + 1 < text.Length && text[i + 1] == '\\')
-                    return i - index + 2;
-                i++;
-            }
-            return text.Length - index;
+            char c = text[i];
+            if (c >= 0x40 && c <= 0x7E)
+                return i - index + 1;
+            i++;
         }
+        return text.Length - index;
+    }
 
-        // DCS / SOS / PM / APC: ESC P / X / ^ / _ ... ESC \
-        if (next is 'P' or 'X' or '^' or '_')
+    private static int MatchOsc(string text, int index)
+    {
+        int i = index + 2;
+        while (i < text.Length)
         {
-            int i = index + 2;
-            while (i < text.Length)
-            {
-                if (text[i] == Esc && i + 1 < text.Length && text[i + 1] == '\\')
-                    return i - index + 2;
-                i++;
-            }
-            return text.Length - index;
+            if (text[i] == '\x07')
+                return i - index + 1;
+            if (text[i] == Esc && i + 1 < text.Length && text[i + 1] == '\\')
+                return i - index + 2;
+            i++;
         }
+        return text.Length - index;
+    }
 
-        // 2-byte escape sequence (e.g. ESC c, ESC 7, ESC 8, etc.)
-        return 2;
+    private static int MatchStTerminated(string text, int index)
+    {
+        int i = index + 2;
+        while (i < text.Length)
+        {
+            if (text[i] == Esc && i + 1 < text.Length && text[i + 1] == '\\')
+                return i - index + 2;
+            i++;
+        }
+        return text.Length - index;
     }
 
     /// <summary>
@@ -85,8 +85,7 @@ public static class AnsiEscape
         {
             if (text[i] == Esc)
             {
-                int len = MatchEscapeSequence(text, i);
-                i += len;
+                i += MatchEscapeSequence(text, i);
                 continue;
             }
             sb.Append(text[i]);
@@ -98,14 +97,8 @@ public static class AnsiEscape
     /// <summary>
     /// Returns the cell width of a single line (ignoring ANSI escape sequences).
     /// </summary>
-    public static int StringWidth(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return 0;
-
-        string stripped = Strip(text);
-        return DisplayWidth.PlainStringWidth(stripped);
-    }
+    public static int StringWidth(string text) =>
+        string.IsNullOrEmpty(text) ? 0 : DisplayWidth.PlainStringWidth(Strip(text));
 
     /// <summary>
     /// Truncates a single-line string to at most <paramref name="maxWidth"/> cells,
@@ -114,15 +107,14 @@ public static class AnsiEscape
     /// </summary>
     public static string Truncate(string text, int maxWidth, string tail = "")
     {
-        if (string.IsNullOrEmpty(text) || maxWidth <= 0)
-            return maxWidth <= 0 ? string.Empty : text;
+        if (maxWidth <= 0)
+            return string.Empty;
 
-        if (StringWidth(text) <= maxWidth)
+        if (string.IsNullOrEmpty(text) || StringWidth(text) <= maxWidth)
             return text;
 
         int tailWidth = StringWidth(tail);
         int targetWidth = Math.Max(0, maxWidth - tailWidth);
-
         var sb = new StringBuilder(text.Length);
         int currentWidth = 0;
         bool hasAnsi = false;
@@ -139,26 +131,9 @@ public static class AnsiEscape
                 continue;
             }
 
-            // Read next grapheme cluster from non-escape slice
             int nextEsc = text.IndexOf(Esc, i);
             string segment = nextEsc < 0 ? text[i..] : text[i..nextEsc];
-
-            TextElementEnumerator enumerator = StringInfo.GetTextElementEnumerator(segment);
-            bool stopped = false;
-            while (enumerator.MoveNext())
-            {
-                string elem = enumerator.GetTextElement();
-                int w = DisplayWidth.GraphemeWidth(elem.AsSpan());
-                if (currentWidth + w > targetWidth)
-                {
-                    stopped = true;
-                    break;
-                }
-                sb.Append(elem);
-                currentWidth += w;
-            }
-
-            if (stopped)
+            if (!AppendSegmentWithinWidth(segment, targetWidth, ref currentWidth, sb))
                 break;
 
             i += segment.Length;
@@ -173,34 +148,37 @@ public static class AnsiEscape
         return sb.ToString();
     }
 
+    private static bool AppendSegmentWithinWidth(string segment, int targetWidth, ref int currentWidth, StringBuilder sb)
+    {
+        TextElementEnumerator enumerator = StringInfo.GetTextElementEnumerator(segment);
+        while (enumerator.MoveNext())
+        {
+            string elem = enumerator.GetTextElement();
+            int w = DisplayWidth.GraphemeWidth(elem.AsSpan());
+            if (currentWidth + w > targetWidth)
+                return false;
+
+            sb.Append(elem);
+            currentWidth += w;
+        }
+        return true;
+    }
+
     /// <summary>
     /// Wraps text to <paramref name="width"/> cells at word boundaries (falling back to
     /// character/grapheme boundaries for long words), preserving ANSI SGR codes across lines.
     /// </summary>
-    public static string WordWrap(string text, int width, string breakChars = " -")
-    {
-        if (string.IsNullOrEmpty(text) || width <= 0)
-            return text;
-
-        string[] inputLines = text.Replace("\r\n", "\n").Split('\n');
-        var result = new StringBuilder(text.Length);
-
-        for (int lineIdx = 0; lineIdx < inputLines.Length; lineIdx++)
-        {
-            if (lineIdx > 0)
-                result.Append('\n');
-
-            WrapSingleLine(inputLines[lineIdx], width, breakChars, wordBoundary: true, result);
-        }
-
-        return result.ToString();
-    }
+    public static string WordWrap(string text, int width, string breakChars = " -") =>
+        WrapLines(text, width, breakChars, wordBoundary: true);
 
     /// <summary>
     /// Hard-wraps text at exact cell width <paramref name="width"/> without word boundaries,
     /// preserving ANSI SGR sequences.
     /// </summary>
-    public static string HardWrap(string text, int width)
+    public static string HardWrap(string text, int width) =>
+        WrapLines(text, width, breakChars: "", wordBoundary: false);
+
+    private static string WrapLines(string text, int width, string breakChars, bool wordBoundary)
     {
         if (string.IsNullOrEmpty(text) || width <= 0)
             return text;
@@ -213,10 +191,27 @@ public static class AnsiEscape
             if (lineIdx > 0)
                 result.Append('\n');
 
-            WrapSingleLine(inputLines[lineIdx], width, breakChars: "", wordBoundary: false, result);
+            WrapSingleLine(inputLines[lineIdx], width, breakChars, wordBoundary, result);
         }
 
         return result.ToString();
+    }
+
+    private sealed class WrapState
+    {
+        public StringBuilder CurrentLine { get; } = new();
+        public StringBuilder ActiveSgr { get; } = new();
+        public int CurrentWidth { get; set; }
+        public int LastBreakOutputLen { get; set; } = -1;
+        public int LastBreakWidth { get; set; }
+        public int LastBreakTokenIdx { get; set; } = -1;
+
+        public void ResetBreak()
+        {
+            LastBreakTokenIdx = -1;
+            LastBreakOutputLen = -1;
+            LastBreakWidth = 0;
+        }
     }
 
     private static void WrapSingleLine(string line, int width, string breakChars, bool wordBoundary, StringBuilder output)
@@ -227,92 +222,84 @@ public static class AnsiEscape
             return;
         }
 
-        // Tokenize into ANSI sequences + grapheme clusters
         var tokens = Tokenize(line);
-        var currentLine = new StringBuilder();
-        var activeSgr = new StringBuilder();
-        int currentWidth = 0;
-        int lastBreakTokenOutputLen = -1;
-        int lastBreakWidth = 0;
-        int lastBreakTokenIdx = -1;
+        var state = new WrapState();
+        int idx = 0;
 
-        for (int idx = 0; idx < tokens.Count; idx++)
+        while (idx < tokens.Count)
         {
             Token tok = tokens[idx];
             if (tok.IsEscape)
             {
-                currentLine.Append(tok.Text);
-                UpdateActiveSgr(activeSgr, tok.Text);
+                state.CurrentLine.Append(tok.Text);
+                UpdateActiveSgr(state.ActiveSgr, tok.Text);
+                idx++;
                 continue;
             }
 
-            int w = tok.Width;
-            if (currentWidth + w > width && currentWidth > 0)
+            if (state.CurrentWidth + tok.Width > width && state.CurrentWidth > 0)
             {
-                if (wordBoundary && lastBreakTokenIdx >= 0 && lastBreakWidth > 0)
-                {
-                    // Emit up to last break
-                    string beforeBreak = currentLine.ToString(0, lastBreakTokenOutputLen);
-                    output.Append(beforeBreak.TrimEnd(' '));
-                    if (activeSgr.Length > 0)
-                        output.Append("\x1b[0m");
-                    output.Append('\n');
-
-                    // Rewind to token after break
-                    currentLine.Clear();
-                    if (activeSgr.Length > 0)
-                        currentLine.Append(activeSgr);
-                    currentWidth = 0;
-                    idx = lastBreakTokenIdx;
-                    lastBreakTokenIdx = -1;
-                    lastBreakTokenOutputLen = -1;
-                    // Skip leading spaces after wrap
-                    while (idx + 1 < tokens.Count && !tokens[idx + 1].IsEscape && tokens[idx + 1].Text == " ")
-                        idx++;
-                    continue;
-                }
-                else
-                {
-                    output.Append(currentLine);
-                    if (activeSgr.Length > 0)
-                        output.Append("\x1b[0m");
-                    output.Append('\n');
-                    currentLine.Clear();
-                    if (activeSgr.Length > 0)
-                        currentLine.Append(activeSgr);
-                    currentWidth = 0;
-                    lastBreakTokenIdx = -1;
-                    lastBreakTokenOutputLen = -1;
-
-                    if (tok.Text == " " && wordBoundary)
-                        continue;
-                }
+                idx = FlushWrappedLine(tokens, idx, tok, wordBoundary, state, output);
+                continue;
             }
 
-            currentLine.Append(tok.Text);
-            currentWidth += w;
+            state.CurrentLine.Append(tok.Text);
+            state.CurrentWidth += tok.Width;
 
             if (wordBoundary && tok.Text.Length == 1 && breakChars.Contains(tok.Text[0]))
             {
-                lastBreakTokenIdx = idx;
-                lastBreakTokenOutputLen = currentLine.Length;
-                lastBreakWidth = currentWidth;
+                state.LastBreakTokenIdx = idx;
+                state.LastBreakOutputLen = state.CurrentLine.Length;
+                state.LastBreakWidth = state.CurrentWidth;
             }
+            idx++;
         }
 
-        output.Append(currentLine);
+        output.Append(state.CurrentLine);
+    }
+
+    private static int FlushWrappedLine(List<Token> tokens, int idx, Token tok, bool wordBoundary, WrapState state, StringBuilder output)
+    {
+        bool canWordBreak = wordBoundary && state.LastBreakTokenIdx >= 0 && state.LastBreakWidth > 0;
+        if (canWordBreak)
+        {
+            string beforeBreak = state.CurrentLine.ToString(0, state.LastBreakOutputLen);
+            output.Append(beforeBreak.TrimEnd(' '));
+            idx = SkipTrailingSpaces(tokens, state.LastBreakTokenIdx + 1);
+        }
+        else
+        {
+            output.Append(state.CurrentLine);
+            if (wordBoundary && tok.Text == " ")
+                idx++;
+        }
+
+        if (state.ActiveSgr.Length > 0)
+            output.Append("\x1b[0m");
+        output.Append('\n');
+
+        state.CurrentLine.Clear();
+        if (state.ActiveSgr.Length > 0)
+            state.CurrentLine.Append(state.ActiveSgr);
+        state.CurrentWidth = 0;
+        state.ResetBreak();
+        return idx;
+    }
+
+    private static int SkipTrailingSpaces(List<Token> tokens, int startIdx)
+    {
+        int i = startIdx;
+        while (i < tokens.Count && !tokens[i].IsEscape && tokens[i].Text == " ")
+            i++;
+        return i;
     }
 
     private static void UpdateActiveSgr(StringBuilder activeSgr, string escSeq)
     {
         if (escSeq is "\x1b[0m" or "\x1b[m")
-        {
             activeSgr.Clear();
-        }
         else if (escSeq.StartsWith("\x1b[", StringComparison.Ordinal) && escSeq.EndsWith('m'))
-        {
             activeSgr.Append(escSeq);
-        }
     }
 
     internal readonly record struct Token(string Text, int Width, bool IsEscape);

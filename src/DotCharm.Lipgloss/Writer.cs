@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text;
 using DotCharm.Lipgloss.Ansi;
 
@@ -31,30 +30,39 @@ public static partial class Lipgloss
 
         string? cliForce = Environment.GetEnvironmentVariable("CLICOLOR_FORCE");
         bool forced = !string.IsNullOrEmpty(cliForce) && cliForce != "0";
-
         if (Console.IsOutputRedirected && !forced)
             return ColorProfile.NoTty;
 
-        string? colorTerm = Environment.GetEnvironmentVariable("COLORTERM")?.ToLowerInvariant();
-        if (colorTerm is "truecolor" or "24bit")
+        if (IsTrueColorEnv())
             return ColorProfile.TrueColor;
 
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WT_SESSION")))
-            return ColorProfile.TrueColor;
+        if (DetectFromTerm(Environment.GetEnvironmentVariable("TERM")) is { } termProfile)
+            return termProfile;
 
-        string? term = Environment.GetEnvironmentVariable("TERM")?.ToLowerInvariant();
-        if (term is not null)
-        {
-            if (term == "dumb")
-                return ColorProfile.Ascii;
-            if (term.Contains("256color", StringComparison.Ordinal))
-                return ColorProfile.Ansi256;
-            if (term.Contains("truecolor", StringComparison.Ordinal) || term.Contains("24bit", StringComparison.Ordinal))
-                return ColorProfile.TrueColor;
-        }
-
-        // Modern Windows 10/11 & Unix terminals support TrueColor when interactive
         return OperatingSystem.IsWindows() ? ColorProfile.TrueColor : ColorProfile.Ansi256;
+    }
+
+    private static bool IsTrueColorEnv()
+    {
+        string? colorTerm = Environment.GetEnvironmentVariable("COLORTERM")?.ToLowerInvariant();
+        return colorTerm is "truecolor" or "24bit"
+               || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WT_SESSION"));
+    }
+
+    private static ColorProfile? DetectFromTerm(string? term)
+    {
+        if (term is null)
+            return null;
+
+        string lower = term.ToLowerInvariant();
+        if (lower == "dumb")
+            return ColorProfile.Ascii;
+        if (lower.Contains("256color", StringComparison.Ordinal))
+            return ColorProfile.Ansi256;
+        if (lower.Contains("truecolor", StringComparison.Ordinal) || lower.Contains("24bit", StringComparison.Ordinal))
+            return ColorProfile.TrueColor;
+
+        return null;
     }
 
     /// <summary>
@@ -75,20 +83,14 @@ public static partial class Lipgloss
     /// <summary>
     /// Prints values to stdout, downsampling ANSI colors if needed for <see cref="DefaultProfile"/>.
     /// </summary>
-    public static void Print(params object?[] values)
-    {
-        using var stdout = Console.OpenStandardOutput();
-        Fprint(stdout, DefaultProfile, values);
-    }
+    public static void Print(params object?[] values) =>
+        Console.Write(Sprint(values));
 
     /// <summary>
     /// Prints values followed by a newline to stdout, downsampling ANSI colors if needed.
     /// </summary>
-    public static void Println(params object?[] values)
-    {
-        using var stdout = Console.OpenStandardOutput();
-        Fprintln(stdout, DefaultProfile, values);
-    }
+    public static void Println(params object?[] values) =>
+        Console.WriteLine(string.Join(" ", values.Select(v => Downsample(v?.ToString() ?? string.Empty, DefaultProfile))));
 
     /// <summary>
     /// Formats values for stdout, downsampling ANSI colors for <see cref="DefaultProfile"/>.
@@ -103,49 +105,16 @@ public static partial class Lipgloss
         string.Join(" ", values.Select(v => Downsample(v?.ToString() ?? string.Empty, DefaultProfile))) + Environment.NewLine;
 
     /// <summary>
-    /// Writes values as UTF-8 bytes to <paramref name="stream"/>, downsampling colors for <paramref name="profile"/>.
+    /// Writes values to <paramref name="writer"/>, downsampling colors for <paramref name="profile"/>.
     /// </summary>
-    public static void Fprint(Stream stream, ColorProfile profile, params object?[] values)
-    {
-        ArgumentNullException.ThrowIfNull(stream);
-        for (int i = 0; i < values.Length; i++)
-        {
-            string s = Downsample(values[i]?.ToString() ?? string.Empty, profile);
-            WriteUtf8(stream, s);
-        }
-    }
+    public static void Fprint(TextWriter writer, ColorProfile profile, params object?[] values) =>
+        writer.Write(string.Concat(values.Select(v => Downsample(v?.ToString() ?? string.Empty, profile))));
 
     /// <summary>
-    /// Writes values with a trailing newline as UTF-8 bytes to <paramref name="stream"/>, downsampling colors for <paramref name="profile"/>.
+    /// Writes values with a trailing newline to <paramref name="writer"/>, downsampling colors for <paramref name="profile"/>.
     /// </summary>
-    public static void Fprintln(Stream stream, ColorProfile profile, params object?[] values)
-    {
-        ArgumentNullException.ThrowIfNull(stream);
-        for (int i = 0; i < values.Length; i++)
-        {
-            if (i > 0)
-                stream.WriteByte((byte)' ');
-            string s = Downsample(values[i]?.ToString() ?? string.Empty, profile);
-            WriteUtf8(stream, s);
-        }
-        WriteUtf8(stream, Environment.NewLine);
-    }
-
-    private static void WriteUtf8(Stream stream, ReadOnlySpan<char> text)
-    {
-        if (text.IsEmpty) return;
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
-        try
-        {
-            int written = Encoding.UTF8.GetBytes(text, rented);
-            stream.Write(rented.AsSpan(0, written));
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
+    public static void Fprintln(TextWriter writer, ColorProfile profile, params object?[] values) =>
+        writer.WriteLine(string.Join(" ", values.Select(v => Downsample(v?.ToString() ?? string.Empty, profile))));
 
     /// <summary>
     /// Downsamples ANSI SGR color sequences in <paramref name="text"/> to match <paramref name="profile"/>.
@@ -169,15 +138,8 @@ public static partial class Lipgloss
             {
                 int seqLen = AnsiEscape.MatchEscapeSequence(text, i);
                 string seq = text.Substring(i, seqLen);
-                if (seq.StartsWith("\x1b[", StringComparison.Ordinal) && seq.EndsWith('m'))
-                {
-                    string converted = ConvertSgrSequence(seq, profile);
-                    sb.Append(converted);
-                }
-                else
-                {
-                    sb.Append(seq);
-                }
+                bool isSgr = seq.StartsWith("\x1b[", StringComparison.Ordinal) && seq.EndsWith('m');
+                sb.Append(isSgr ? ConvertSgrSequence(seq, profile) : seq);
                 i += seqLen;
                 continue;
             }
@@ -196,45 +158,55 @@ public static partial class Lipgloss
 
         string[] parts = inner.Split(';');
         var outParts = new List<string>(parts.Length);
+        int i = 0;
 
-        for (int i = 0; i < parts.Length; i++)
+        while (i < parts.Length)
         {
-            if ((parts[i] is "38" or "48") && i + 1 < parts.Length)
+            int consumed = TryConvertExtendedColor(parts, i, profile, outParts);
+            if (consumed > 0)
             {
-                bool fg = parts[i] == "38";
-                if (parts[i + 1] == "2" && i + 4 < parts.Length &&
-                    byte.TryParse(parts[i + 2], out byte r) &&
-                    byte.TryParse(parts[i + 3], out byte g) &&
-                    byte.TryParse(parts[i + 4], out byte b))
-                {
-                    string? param = new RgbColor(r, g, b).ToSgrParam(fg, profile);
-                    if (param is not null)
-                        outParts.Add(param);
-                    i += 4;
-                    continue;
-                }
-                if (parts[i + 1] == "5" && i + 2 < parts.Length &&
-                    byte.TryParse(parts[i + 2], out byte idx))
-                {
-                    string? param = new AnsiColor(idx).ToSgrParam(fg, profile);
-                    if (param is not null)
-                        outParts.Add(param);
-                    i += 2;
-                    continue;
-                }
-            }
-
-            // Strip basic color codes on Ascii profile
-            if (profile == ColorProfile.Ascii && int.TryParse(parts[i], out int code) &&
-                ((code >= 30 && code <= 39) || (code >= 40 && code <= 49) ||
-                 (code >= 90 && code <= 97) || (code >= 100 && code <= 107)))
-            {
+                i += consumed;
                 continue;
             }
 
-            outParts.Add(parts[i]);
+            if (profile != ColorProfile.Ascii || !IsBasicAsciiColorCode(parts[i]))
+                outParts.Add(parts[i]);
+
+            i++;
         }
 
         return outParts.Count == 0 ? string.Empty : $"\x1b[{string.Join(';', outParts)}m";
     }
+
+    private static int TryConvertExtendedColor(string[] parts, int i, ColorProfile profile, List<string> outParts)
+    {
+        if (parts[i] is not ("38" or "48") || i + 1 >= parts.Length)
+            return 0;
+
+        bool fg = parts[i] == "38";
+        if (parts[i + 1] == "2" && i + 4 < parts.Length &&
+            byte.TryParse(parts[i + 2], out byte r) &&
+            byte.TryParse(parts[i + 3], out byte g) &&
+            byte.TryParse(parts[i + 4], out byte b))
+        {
+            if (new RgbColor(r, g, b).ToSgrParam(fg, profile) is { } param)
+                outParts.Add(param);
+            return 5;
+        }
+
+        if (parts[i + 1] == "5" && i + 2 < parts.Length &&
+            byte.TryParse(parts[i + 2], out byte idx))
+        {
+            if (new AnsiColor(idx).ToSgrParam(fg, profile) is { } param)
+                outParts.Add(param);
+            return 3;
+        }
+
+        return 0;
+    }
+
+    private static bool IsBasicAsciiColorCode(string part) =>
+        int.TryParse(part, out int code) &&
+        ((code >= 30 && code <= 39) || (code >= 40 && code <= 49) ||
+         (code >= 90 && code <= 97) || (code >= 100 && code <= 107));
 }

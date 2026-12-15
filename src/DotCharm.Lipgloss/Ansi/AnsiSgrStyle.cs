@@ -84,9 +84,25 @@ internal sealed class AnsiSgrStyle
             return string.Empty;
 
         var codes = new List<string>(8);
+        AddAttributeCodes(codes);
+        AddUnderlineCode(codes);
+        AddColorCodes(codes, profile);
+
+        return codes.Count == 0 ? string.Empty : $"\x1b[{string.Join(';', codes)}m";
+    }
+
+    private void AddAttributeCodes(List<string> codes)
+    {
         if (Bold) codes.Add("1");
         if (Faint) codes.Add("2");
         if (Italic) codes.Add("3");
+        if (Blink) codes.Add("5");
+        if (Reverse) codes.Add("7");
+        if (Strikethrough) codes.Add("9");
+    }
+
+    private void AddUnderlineCode(List<string> codes)
+    {
         switch (Underline)
         {
             case UnderlineStyle.Single: codes.Add("4"); break;
@@ -95,31 +111,22 @@ internal sealed class AnsiSgrStyle
             case UnderlineStyle.Dotted: codes.Add("4:4"); break;
             case UnderlineStyle.Dashed: codes.Add("4:5"); break;
         }
-        if (Blink) codes.Add("5");
-        if (Reverse) codes.Add("7");
-        if (Strikethrough) codes.Add("9");
+    }
 
-        if (Foreground is not null)
-        {
-            string? fg = Foreground.ToSgrParam(foreground: true, profile);
-            if (fg is not null) codes.Add(fg);
-        }
+    private void AddColorCodes(List<string> codes, ColorProfile profile)
+    {
+        if (Foreground?.ToSgrParam(foreground: true, profile) is { } fg)
+            codes.Add(fg);
 
-        if (Background is not null)
-        {
-            string? bg = Background.ToSgrParam(foreground: false, profile);
-            if (bg is not null) codes.Add(bg);
-        }
+        if (Background?.ToSgrParam(foreground: false, profile) is { } bg)
+            codes.Add(bg);
 
         if (UnderlineColor is not null && profile is ColorProfile.TrueColor or ColorProfile.Ansi256)
         {
             (byte r, byte g, byte b, _) = UnderlineColor.ToRgba();
-            if (profile == ColorProfile.TrueColor)
-                codes.Add($"58;2;{r};{g};{b}");
-            else
-                codes.Add($"58;5;{ColorPalette.RgbToAnsi256(r, g, b)}");
+            codes.Add(profile == ColorProfile.TrueColor
+                ? $"58;2;{r};{g};{b}"
+                : $"58;5;{ColorPalette.RgbToAnsi256(r, g, b)}");
         }
-
-        return codes.Count == 0 ? string.Empty : $"\x1b[{string.Join(';', codes)}m";
     }
 }

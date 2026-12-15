@@ -10,48 +10,55 @@ public sealed partial class Style
     /// </summary>
     public string Render(params string[] strs)
     {
-        string str;
-        if (!string.IsNullOrEmpty(_value))
-        {
-            if (strs.Length == 0)
-                str = _value;
-            else
-                str = _value + " " + string.Join(" ", strs);
-        }
-        else
-        {
-            str = string.Join(" ", strs);
-        }
-
-        if (_transform is not null)
-            str = _transform(str);
-
-        str = ConvertTabs(str);
-        str = str.Replace("\r\n", "\n");
-
+        string str = ResolveInputText(strs);
         bool inline = _inline ?? false;
         if (inline)
             str = str.Replace("\n", " ");
 
-        int hBorder = GetHorizontalBorderSize();
-        int vBorder = GetVerticalBorderSize();
-        int width = Math.Max(0, GetWidth() - hBorder);
-        int height = Math.Max(0, GetHeight() - vBorder);
-
-        int topPad = GetPaddingTop();
-        int rightPad = GetPaddingRight();
-        int bottomPad = GetPaddingBottom();
+        int width = Math.Max(0, GetWidth() - GetHorizontalBorderSize());
+        int height = Math.Max(0, GetHeight() - GetVerticalBorderSize());
         int leftPad = GetPaddingLeft();
+        int rightPad = GetPaddingRight();
 
-        // Word wrap to inner width if Width is set and not inline
         if (!inline && width > 0)
-        {
-            int wrapWidth = Math.Max(1, width - leftPad - rightPad);
-            str = AnsiEscape.WordWrap(str, wrapWidth);
-        }
+            str = AnsiEscape.WordWrap(str, Math.Max(1, width - leftPad - rightPad));
 
-        // Core SGR text style
-        bool hasUnderline = (_underline ?? Ansi.UnderlineStyle.None) != Ansi.UnderlineStyle.None;
+        (AnsiSgrStyle te, AnsiSgrStyle teWhitespace) = BuildSgrStyles();
+        if (te.HasAny)
+            str = te.Apply(str);
+
+        if (!inline)
+            str = ApplyPadding(str, leftPad, rightPad, teWhitespace);
+
+        if (height > 0)
+            str = AlignVertical(str, _alignVertical ?? Position.Top, height);
+
+        if (width > 0 || Lipgloss.Height(str) > 1)
+            str = AlignHorizontal(str, _alignHorizontal ?? Position.Left, width, teWhitespace);
+
+        if (!inline && _borderStyle.HasValue)
+            str = ApplyBorder(str);
+
+        if (!inline)
+            str = ApplyMargins(str);
+
+        return ApplyMaxBounds(str);
+    }
+
+    private string ResolveInputText(string[] strs)
+    {
+        string str = string.IsNullOrEmpty(_value)
+            ? string.Join(" ", strs)
+            : strs.Length == 0 ? _value : _value + " " + string.Join(" ", strs);
+
+        if (_transform is not null)
+            str = _transform(str);
+
+        return ConvertTabs(str).Replace("\r\n", "\n");
+    }
+
+    private (AnsiSgrStyle Text, AnsiSgrStyle Whitespace) BuildSgrStyles()
+    {
         bool colorWhitespace = _colorWhitespace ?? true;
         bool reverse = _reverse ?? false;
 
@@ -79,35 +86,22 @@ public sealed partial class Style
             UnderlineColor = colorWhitespace ? _underlineColor : null,
         };
 
-        if (te.HasAny)
-            str = te.Apply(str);
+        return (te, teWhitespace);
+    }
 
-        // Padding (inside border)
-        if (!inline)
-        {
-            if (leftPad > 0) str = PadLeft(str, leftPad, teWhitespace);
-            if (rightPad > 0) str = PadRight(str, rightPad, teWhitespace);
-            if (topPad > 0) str = PadTop(str, topPad);
-            if (bottomPad > 0) str = PadBottom(str, bottomPad);
-        }
+    private string ApplyPadding(string str, int leftPad, int rightPad, AnsiSgrStyle ws)
+    {
+        int topPad = GetPaddingTop();
+        int bottomPad = GetPaddingBottom();
+        if (leftPad > 0) str = PadLeft(str, leftPad, ws);
+        if (rightPad > 0) str = PadRight(str, rightPad, ws);
+        if (topPad > 0) str = PadTop(str, topPad);
+        if (bottomPad > 0) str = PadBottom(str, bottomPad);
+        return str;
+    }
 
-        // Alignment & fixed Height/Width
-        if (height > 0)
-            str = AlignVertical(str, _alignVertical ?? Position.Top, height);
-
-        int numLines = Lipgloss.Height(str);
-        if (width > 0 || numLines > 1)
-            str = AlignHorizontal(str, _alignHorizontal ?? Position.Left, width, teWhitespace);
-
-        // Borders
-        if (!inline && _borderStyle.HasValue)
-            str = ApplyBorder(str);
-
-        // Margins
-        if (!inline)
-            str = ApplyMargins(str);
-
-        // MaxWidth / MaxHeight truncation
+    private string ApplyMaxBounds(string str)
+    {
         int maxWidth = GetMaxWidth();
         if (maxWidth > 0)
         {
@@ -169,39 +163,46 @@ public sealed partial class Style
         for (int i = 0; i < lines.Length; i++)
         {
             if (i > 0) sb.Append('\n');
-            string line = lines[i];
-            int gap = targetWidth - AnsiEscape.StringWidth(line);
-            if (gap <= 0)
-            {
-                sb.Append(line);
-                continue;
-            }
-
-            if (pos == Position.Right)
-            {
-                string pad = new(' ', gap);
-                sb.Append(ws.HasAny ? ws.Apply(pad) : pad);
-                sb.Append(line);
-            }
-            else if (pos == Position.Center)
-            {
-                int left = gap / 2;
-                int right = left + gap % 2;
-                string lPad = new(' ', left);
-                string rPad = new(' ', right);
-                if (left > 0) sb.Append(ws.HasAny ? ws.Apply(lPad) : lPad);
-                sb.Append(line);
-                if (right > 0) sb.Append(ws.HasAny ? ws.Apply(rPad) : rPad);
-            }
-            else
-            {
-                sb.Append(line);
-                string pad = new(' ', gap);
-                sb.Append(ws.HasAny ? ws.Apply(pad) : pad);
-            }
+            AlignSingleLine(sb, lines[i], targetWidth, pos, ws);
         }
 
         return sb.ToString();
+    }
+
+    private static void AlignSingleLine(StringBuilder sb, string line, int targetWidth, Position pos, AnsiSgrStyle ws)
+    {
+        int gap = targetWidth - AnsiEscape.StringWidth(line);
+        if (gap <= 0)
+        {
+            sb.Append(line);
+            return;
+        }
+
+        if (pos == Position.Right)
+        {
+            sb.Append(RenderPaddingSpaces(gap, ws));
+            sb.Append(line);
+        }
+        else if (pos == Position.Center)
+        {
+            int left = gap / 2;
+            int right = left + gap % 2;
+            sb.Append(RenderPaddingSpaces(left, ws));
+            sb.Append(line);
+            sb.Append(RenderPaddingSpaces(right, ws));
+        }
+        else
+        {
+            sb.Append(line);
+            sb.Append(RenderPaddingSpaces(gap, ws));
+        }
+    }
+
+    private static string RenderPaddingSpaces(int count, AnsiSgrStyle ws)
+    {
+        if (count <= 0) return string.Empty;
+        string pad = new(' ', count);
+        return ws.HasAny ? ws.Apply(pad) : pad;
     }
 
     private static string AlignVertical(string str, Position pos, int height)
@@ -235,38 +236,49 @@ public sealed partial class Style
         (string[] lines, int width) = Lipgloss.GetLines(str);
         var sb = new StringBuilder();
 
-        string topStyle(string s) => StyleBorderPart(s, _borderTopFg, _borderTopBg);
-        string rightStyle(string s) => StyleBorderPart(s, _borderRightFg, _borderRightBg);
-        string bottomStyle(string s) => StyleBorderPart(s, _borderBottomFg, _borderBottomBg);
-        string leftStyle(string s) => StyleBorderPart(s, _borderLeftFg, _borderLeftBg);
-
         if (hasTop)
         {
-            if (hasLeft && !string.IsNullOrEmpty(b.TopLeft)) sb.Append(topStyle(b.TopLeft));
-            if (width > 0 && !string.IsNullOrEmpty(b.Top)) sb.Append(topStyle(RepeatToWidth(b.Top, width)));
-            if (hasRight && !string.IsNullOrEmpty(b.TopRight)) sb.Append(topStyle(b.TopRight));
+            AppendHorizontalBorderEdge(sb, hasLeft ? b.TopLeft : "", b.Top, hasRight ? b.TopRight : "", width, _borderTopFg, _borderTopBg);
             sb.Append('\n');
         }
 
-        for (int i = 0; i < lines.Length; i++)
-        {
-            if (i > 0) sb.Append('\n');
-            if (hasLeft && !string.IsNullOrEmpty(b.Left)) sb.Append(leftStyle(b.Left));
-            sb.Append(lines[i]);
-            int pad = width - AnsiEscape.StringWidth(lines[i]);
-            if (pad > 0) sb.Append(' ', pad);
-            if (hasRight && !string.IsNullOrEmpty(b.Right)) sb.Append(rightStyle(b.Right));
-        }
+        AppendBorderedBody(sb, lines, width, hasLeft ? b.Left : "", hasRight ? b.Right : "");
 
         if (hasBottom)
         {
             sb.Append('\n');
-            if (hasLeft && !string.IsNullOrEmpty(b.BottomLeft)) sb.Append(bottomStyle(b.BottomLeft));
-            if (width > 0 && !string.IsNullOrEmpty(b.Bottom)) sb.Append(bottomStyle(RepeatToWidth(b.Bottom, width)));
-            if (hasRight && !string.IsNullOrEmpty(b.BottomRight)) sb.Append(bottomStyle(b.BottomRight));
+            AppendHorizontalBorderEdge(sb, hasLeft ? b.BottomLeft : "", b.Bottom, hasRight ? b.BottomRight : "", width, _borderBottomFg, _borderBottomBg);
         }
 
         return sb.ToString();
+    }
+
+    private static void AppendHorizontalBorderEdge(
+        StringBuilder sb, string leftCorner, string edgeChar, string rightCorner,
+        int width, ITerminalColor? fg, ITerminalColor? bg)
+    {
+        if (!string.IsNullOrEmpty(leftCorner))
+            sb.Append(StyleBorderPart(leftCorner, fg, bg));
+        if (width > 0 && !string.IsNullOrEmpty(edgeChar))
+            sb.Append(StyleBorderPart(RepeatToWidth(edgeChar, width), fg, bg));
+        if (!string.IsNullOrEmpty(rightCorner))
+            sb.Append(StyleBorderPart(rightCorner, fg, bg));
+    }
+
+    private void AppendBorderedBody(StringBuilder sb, string[] lines, int width, string leftEdge, string rightEdge)
+    {
+        string styledLeft = string.IsNullOrEmpty(leftEdge) ? string.Empty : StyleBorderPart(leftEdge, _borderLeftFg, _borderLeftBg);
+        string styledRight = string.IsNullOrEmpty(rightEdge) ? string.Empty : StyleBorderPart(rightEdge, _borderRightFg, _borderRightBg);
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (i > 0) sb.Append('\n');
+            sb.Append(styledLeft);
+            sb.Append(lines[i]);
+            int pad = width - AnsiEscape.StringWidth(lines[i]);
+            if (pad > 0) sb.Append(' ', pad);
+            sb.Append(styledRight);
+        }
     }
 
     private string ApplyMargins(string str)
